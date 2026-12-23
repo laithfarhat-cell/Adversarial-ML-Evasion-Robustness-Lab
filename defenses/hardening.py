@@ -694,6 +694,70 @@ class HardenedIDSStack:
         )
 
 
+def evaluate_stack_metrics(
+    y_true: np.ndarray,
+    detailed: "HardenedPrediction",
+    benign_index: int = 0,
+) -> Dict[str, float]:
+    """Report rejection separately from classification quality.
+
+    Rejection is never counted as a correct classification. Definitions:
+    * ``accuracy_on_accepted`` — accuracy restricted to accepted samples
+      (``1.0`` by convention when nothing was accepted).
+    * ``rejection_rate`` — fraction of all samples rejected.
+    * ``false_alarm_rate`` — fraction of Benign samples rejected or
+      predicted as a non-Benign class.
+    * ``missed_attack_rate`` — fraction of non-Benign samples that were
+      accepted and classified incorrectly (including as Benign).
+    * ``defense_rate`` — fraction of non-Benign samples that were either
+      rejected or classified correctly (reported for comparison only;
+      it is not an accuracy).
+    """
+    y = np.asarray(y_true)
+    accepted = ~np.asarray(detailed.is_rejected)
+    if np.any(accepted):
+        acc_accepted = float(
+            np.mean(np.asarray(detailed.raw_predictions)[accepted] == y[accepted])
+        )
+    else:
+        acc_accepted = 1.0
+    is_benign = y == benign_index
+    is_attack = ~is_benign
+    false_alarms = np.zeros(y.shape[0], dtype=bool)
+    if np.any(is_benign):
+        false_alarms[is_benign] = (
+            np.asarray(detailed.is_rejected)[is_benign]
+            | (np.asarray(detailed.raw_predictions)[is_benign] != benign_index)
+        )
+    missed = np.zeros(y.shape[0], dtype=bool)
+    if np.any(is_attack):
+        missed[is_attack] = accepted[is_attack] & (
+            np.asarray(detailed.raw_predictions)[is_attack] != y[is_attack]
+        )
+    defended = np.zeros(y.shape[0], dtype=bool)
+    if np.any(is_attack):
+        defended[is_attack] = (
+            np.asarray(detailed.is_rejected)[is_attack]
+            | (np.asarray(detailed.raw_predictions)[is_attack] == y[is_attack])
+        )
+    return {
+        "accuracy_on_accepted": acc_accepted,
+        "rejection_rate": float(np.mean(np.asarray(detailed.is_rejected))),
+        "false_alarm_rate": (
+            float(np.mean(false_alarms[is_benign])) if np.any(is_benign) else 0.0
+        ),
+        "missed_attack_rate": (
+            float(np.mean(missed[is_attack])) if np.any(is_attack) else 0.0
+        ),
+        "defense_rate": (
+            float(np.mean(defended[is_attack])) if np.any(is_attack) else 0.0
+        ),
+        "num_accepted": int(np.sum(accepted)),
+        "num_rejected": int(np.sum(~accepted)),
+        "num_total": int(y.shape[0]),
+    }
+
+
 def compute_ood_auroc(
     in_dist_scores: np.ndarray,
     out_dist_scores: np.ndarray,

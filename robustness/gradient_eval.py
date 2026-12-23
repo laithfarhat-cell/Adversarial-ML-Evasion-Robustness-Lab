@@ -127,6 +127,9 @@ def fgsm_attack(
     x_min: Union[float, np.ndarray, torch.Tensor] = 0.0,
     x_max: Union[float, np.ndarray, torch.Tensor] = 1.0,
     criterion: Optional[nn.Module] = None,
+    enforce_relations: bool = False,
+    scaler: Optional[object] = None,
+    feature_names: Optional[list] = None,
 ) -> torch.Tensor:
     """Domain-constrained Fast Gradient Sign Method (FGSM):
         x_adv = Clip_{[x_min, x_max]}( x + eps * (M (*) sign(grad_x L(theta, x, y))) )
@@ -163,6 +166,13 @@ def fgsm_attack(
         if was_training:
             model.train()
 
+    if enforce_relations and scaler is not None and feature_names is not None:
+        from data.flow_constraints import project_normalized_relations
+
+        x_adv = torch.as_tensor(
+            project_normalized_relations(x_adv.cpu().numpy(), feature_names, scaler),
+            dtype=x_adv.dtype, device=x_adv.device,
+        )
     return x_adv.detach()
 
 
@@ -180,6 +190,9 @@ def pgd_attack(
     restarts: int = 1,
     criterion: Optional[nn.Module] = None,
     seed: Optional[int] = None,
+    enforce_relations: bool = False,
+    scaler: Optional[object] = None,
+    feature_names: Optional[list] = None,
 ) -> torch.Tensor:
     """Domain-constrained Projected Gradient Descent (PGD) under L_inf budget.
 
@@ -257,6 +270,15 @@ def pgd_attack(
         if was_training:
             model.train()
 
+    if enforce_relations and scaler is not None and feature_names is not None:
+        from data.flow_constraints import project_normalized_relations
+
+        best_adv = torch.as_tensor(
+            project_normalized_relations(best_adv.cpu().numpy(), feature_names, scaler),
+            dtype=best_adv.dtype, device=best_adv.device,
+        )
+        if torch.any(immutable_cols):
+            best_adv[:, immutable_cols] = x_orig[:, immutable_cols]
     return best_adv.detach()
 
 

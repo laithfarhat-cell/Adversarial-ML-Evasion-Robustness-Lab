@@ -13,7 +13,8 @@ Provides:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
@@ -24,6 +25,214 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, TensorDataset
 
 TRAFFIC_CLASSES: List[str] = ["Benign", "DoS", "PortScan", "BruteForce"]
+
+
+# ---------------------------------------------------------------------------
+# Explicit, per-dataset label maps (Phase 1 fix for substring matching).
+#
+# Labels are matched by EXACT equality after light normalisation (strip,
+# lower-case, en/em dashes -> hyphen, collapse whitespace). There is no
+# substring matching and no keyword such as "0" or "normal" that could match
+# inside an unrelated label ("attack10", "abnormal"). Any label that is not
+# in the selected map raises ValueError instead of being silently bucketed.
+# ---------------------------------------------------------------------------
+
+
+def _normalise_label_key(value: object) -> str:
+    """Normalise a raw label for exact-map lookup (not a substring test)."""
+    text = str(value).strip().lower().replace("\u2013", "-").replace("\u2014", "-")
+    return re.sub(r"\s+", " ", text)
+
+
+@dataclass(frozen=True)
+class DatasetConfig:
+    """Explicit dataset configuration: class set plus exact label map.
+
+    The number of classes is always derived from ``class_names`` here, never
+    from a global constant.
+    """
+
+    name: str
+    class_names: Tuple[str, ...]
+    label_map: Dict[str, str]  # normalised raw label -> canonical class name
+    allow_numeric_labels: bool = False
+    description: str = ""
+
+    @property
+    def num_classes(self) -> int:
+        return len(self.class_names)
+
+    def class_index(self, class_name: str) -> int:
+        return self.class_names.index(class_name)
+
+
+def _make_config(
+    name: str, class_names: Sequence[str], mapping: Dict[str, str], **kw
+) -> DatasetConfig:
+    return DatasetConfig(
+        name=name,
+        class_names=tuple(class_names),
+        label_map={_normalise_label_key(k): v for k, v in mapping.items()},
+        **kw,
+    )
+
+
+CIC_IDS_2017_CONFIG = _make_config(
+    "cic_ids_2017",
+    ["Benign", "DoS", "PortScan", "BruteForce", "WebAttack", "Bot", "Infiltration"],
+    {
+        "BENIGN": "Benign",
+        "DoS Hulk": "DoS",
+        "DoS GoldenEye": "DoS",
+        "DoS Slowloris": "DoS",
+        "DoS SlowHTTPTest": "DoS",
+        "DDoS LOIC-UDP": "DoS",
+        "DDoS LOIC-HTTP": "DoS",
+        "DoS": "DoS",
+        "DDoS": "DoS",
+        "PortScan": "PortScan",
+        "FTP-Patator": "BruteForce",
+        "SSH-Patator": "BruteForce",
+        "Web Attack - Brute Force": "WebAttack",
+        "Web Attack - XSS": "WebAttack",
+        "Web Attack - Sql Injection": "WebAttack",
+        "Web Attack": "WebAttack",
+        "Bot": "Bot",
+        "Botnet": "Bot",
+        "Infiltration": "Infiltration",
+    },
+    description="CIC-IDS2017 (UNB). Web attacks are a distinct class, not BruteForce.",
+)
+
+NSL_KDD_CONFIG = _make_config(
+    "nsl_kdd",
+    ["Benign", "DoS", "PortScan", "R2L", "U2R"],
+    {
+        "normal": "Benign",
+        "neptune": "DoS",
+        "smurf": "DoS",
+        "teardrop": "DoS",
+        "back": "DoS",
+        "land": "DoS",
+        "pod": "DoS",
+        "apache2": "DoS",
+        "udpstorm": "DoS",
+        "mailbomb": "DoS",
+        "snmpgetattack": "DoS",
+        "snmpguess": "DoS",
+        "processtable": "DoS",
+        "nmap": "PortScan",
+        "ipsweep": "PortScan",
+        "portsweep": "PortScan",
+        "satan": "PortScan",
+        "mscan": "PortScan",
+        "saint": "PortScan",
+        "pscan": "PortScan",
+        "sweepscan": "PortScan",
+        "guess_passwd": "R2L",
+        "ftp_write": "R2L",
+        "imap4": "R2L",
+        "warezmaster": "R2L",
+        "warezclient": "R2L",
+        "phf": "R2L",
+        "xsnoop": "R2L",
+        "sqlguess": "R2L",
+        "xlock": "R2L",
+        "named": "R2L",
+        "sendmail": "R2L",
+        "buffer_overflow": "U2R",
+        "loadmodule": "U2R",
+        "rootkit": "U2R",
+        "perl": "U2R",
+        "xterm": "U2R",
+        "ps": "U2R",
+        "libwww": "U2R",
+    },
+    description="NSL-KDD. DoS / Probe / R2L / U2R categories.",
+)
+
+GENERIC_CONFIG = _make_config(
+    "generic",
+    ["Benign", "DoS", "PortScan", "BruteForce"],
+    {
+        "benign": "Benign",
+        "normal": "Benign",
+        "dos": "DoS",
+        "ddos": "DoS",
+        "portscan": "PortScan",
+        "port scan": "PortScan",
+        "bruteforce": "BruteForce",
+        "brute force": "BruteForce",
+    },
+    allow_numeric_labels=True,
+    description="Minimal generic map. Numeric labels allowed only for this config.",
+)
+
+SYNTHETIC_CONFIG = _make_config(
+    "synthetic",
+    TRAFFIC_CLASSES,
+    {},
+    allow_numeric_labels=True,
+    description="Synthetic educational generator (class indices only).",
+)
+
+DATASET_CONFIGS: Dict[str, DatasetConfig] = {
+    cfg.name: cfg
+    for cfg in (CIC_IDS_2017_CONFIG, NSL_KDD_CONFIG, GENERIC_CONFIG, SYNTHETIC_CONFIG)
+}
+
+
+def canonicalize_label(value: object, config: DatasetConfig) -> int:
+    """Map one raw label to a class index using an explicit dataset map.
+
+    Raises ValueError for any label not in ``config.label_map`` (and for
+    numeric labels unless the config allows them). Never guesses.
+    """
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        if not config.allow_numeric_labels:
+            raise ValueError(
+                f"Numeric label {value!r} is not allowed for dataset "
+                f"'{config.name}'; use a named label from the explicit map."
+            )
+        if 0 <= int(value) < config.num_classes:
+            return int(value)
+        raise ValueError(
+            f"Numeric label {value!r} out of range for dataset "
+            f"'{config.name}' with classes {list(config.class_names)}."
+        )
+    key = _normalise_label_key(value)
+    if key in config.label_map:
+        return config.class_index(config.label_map[key])
+    raise ValueError(
+        f"Unknown label {value!r} (normalised {key!r}) for dataset "
+        f"'{config.name}'. Known labels: {sorted(config.label_map)}. "
+        "Add an explicit entry to the dataset configuration instead of "
+        "guessing a class."
+    )
+
+
+def _canonicalize_label(value: object, config: DatasetConfig) -> int:
+    """Backwards-compatible alias requiring an explicit dataset config."""
+    return canonicalize_label(value, config)
+
+
+def detect_dataset_config(raw_labels: Sequence[object]) -> DatasetConfig:
+    """Pick the explicit config whose map covers every distinct raw label.
+
+    Raises ValueError listing the unmapped labels if no config covers them.
+    """
+    distinct = {_normalise_label_key(v) for v in raw_labels}
+    for cfg in (CIC_IDS_2017_CONFIG, NSL_KDD_CONFIG, GENERIC_CONFIG):
+        if distinct and distinct.issubset(set(cfg.label_map)):
+            return cfg
+    unmapped = sorted(
+        v for v in distinct if not any(v in c.label_map for c in DATASET_CONFIGS.values())
+    )
+    raise ValueError(
+        f"No dataset label map covers the labels present. Unmapped: "
+        f"{unmapped}. Pass label_map_name explicitly or add an explicit "
+        "mapping; labels are never guessed."
+    )
 
 
 @dataclass(frozen=True)
@@ -386,6 +595,8 @@ class FlowDatasetBundle:
     schema: DomainFeatureSchema
     scaler: DomainBoundedScaler
     X_ood: Optional[np.ndarray] = None
+    dedup_removed: int = 0
+    split_info: Dict[str, object] = field(default_factory=dict)
 
     def summary_dict(self) -> Dict[str, Union[int, List[int], Dict[str, int]]]:
         unique, counts = np.unique(self.y_train, return_counts=True)
@@ -400,6 +611,9 @@ class FlowDatasetBundle:
             "num_immutable": int(self.schema.immutable_indices.size),
             "num_mutable": int(self.schema.mutable_indices.size),
             "train_class_distribution": class_dist,
+            "dedup_removed": int(self.dedup_removed),
+            "split_strategy": self.split_info.get("strategy", "unknown"),
+            "missing_classes_by_split": self.split_info.get("missing_classes", {}),
         }
 
 
@@ -605,6 +819,17 @@ def generate_synthetic_flows(
         schema=schema,
         scaler=scaler,
         X_ood=X_ood,
+        dedup_removed=0,
+        split_info={
+            "strategy": "random",
+            "dataset": "synthetic",
+            "class_names": list(SYNTHETIC_CONFIG.class_names),
+            "missing_classes": {
+                "train": _missing_classes(y[idx_train], SYNTHETIC_CONFIG.class_names),
+                "val": _missing_classes(y[idx_val], SYNTHETIC_CONFIG.class_names),
+                "test": _missing_classes(y[idx_test], SYNTHETIC_CONFIG.class_names),
+            },
+        },
     )
 
 
@@ -708,28 +933,99 @@ _IMMUTABLE_KEYWORDS: Tuple[str, ...] = (
     "is_guest_login",
 )
 
-# Canonical label mapping for NSL-KDD, CIC-IDS2017/2018, and UNSW/custom CSVs
-_LABEL_KEYWORD_MAP: List[Tuple[Tuple[str, ...], int]] = [
-    (("benign", "normal", "0"), 0),
-    (("dos", "ddos", "hulk", "goldeneye", "slowloris", "slowhttptest", "neptune", "smurf", "back", "teardrop", "pod", "apache2"), 1),
-    (("portscan", "scan", "satan", "ipsweep", "portsweep", "nmap", "mscan", "saint"), 2),
-    (("bruteforce", "brute", "patator", "ftp-patator", "ssh-patator", "guess_passwd", "hydra", "web attack"), 3),
-]
+def _missing_classes(y: np.ndarray, class_names: Sequence[str]) -> List[str]:
+    present = {int(v) for v in np.unique(y)} if y.size else set()
+    return [name for i, name in enumerate(class_names) if i not in present]
 
 
-def _canonicalize_label(val: object) -> int:
-    if isinstance(val, (int, np.integer)):
-        iv = int(val)
-        return iv if 0 <= iv < len(TRAFFIC_CLASSES) else 1
-    s = str(val).strip().lower()
-    if s.isdigit():
-        iv = int(s)
-        return iv if 0 <= iv < len(TRAFFIC_CLASSES) else 1
-    for keywords, target_cls in _LABEL_KEYWORD_MAP:
-        if any(kw in s for kw in keywords):
-            return target_cls
-    # Any unrecognized attack subtype maps to malicious DoS/generic intrusion bucket (1)
-    return 1
+def _random_split_indices(
+    y: np.ndarray, val_size: float, test_size: float, seed: int
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    idx_all = np.arange(y.shape[0])
+    unique_classes, class_counts = np.unique(y, return_counts=True)
+    stratify_y = y if (unique_classes.size > 1 and np.min(class_counts) >= 3) else None
+    idx_trainval, idx_test = train_test_split(
+        idx_all, test_size=test_size, random_state=seed, stratify=stratify_y
+    )
+    stratify_tv = y[idx_trainval] if stratify_y is not None else None
+    relative_val = val_size / (1.0 - test_size)
+    idx_train, idx_val = train_test_split(
+        idx_trainval, test_size=relative_val, random_state=seed, stratify=stratify_tv
+    )
+    return idx_train, idx_val, idx_test
+
+
+def _time_split_indices(
+    times: np.ndarray, y: np.ndarray, val_size: float, test_size: float
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Contiguous time split: earliest=train, middle=val, latest=test."""
+    order = np.argsort(times, kind="stable")
+    n = order.size
+    n_test = max(1, int(round(test_size * n)))
+    n_trainval = n - n_test
+    n_val = max(1, int(round(val_size / (1.0 - test_size) * n_trainval)))
+    idx_test = order[n - n_test:]
+    idx_val = order[n_trainval - n_val:n_trainval]
+    idx_train = order[: n_trainval - n_val]
+    return idx_train, idx_val, idx_test
+
+
+def _day_split_indices(
+    times: np.ndarray, y: np.ndarray, val_size: float, test_size: float
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Whole-day split: no calendar day appears in two splits."""
+    days = np.asarray(pd.to_datetime(times).date)
+    unique_days = sorted(pd.unique(days))
+    if len(unique_days) < 3:
+        raise ValueError(
+            f"Day split needs at least 3 distinct days, got {len(unique_days)}."
+        )
+    n_test = max(1, int(round(test_size * len(unique_days))))
+    n_trainval = len(unique_days) - n_test
+    n_val = max(1, int(round(val_size / (1.0 - test_size) * n_trainval)))
+    test_days = set(unique_days[n_trainval:])
+    val_days = set(unique_days[n_trainval - n_val:n_trainval])
+    mask_test = np.array([d in test_days for d in days])
+    mask_val = np.array([d in val_days for d in days])
+    return (
+        np.where(~mask_test & ~mask_val)[0],
+        np.where(mask_val)[0],
+        np.where(mask_test)[0],
+    )
+
+
+def _scenario_split_indices(
+    scenarios: np.ndarray, y: np.ndarray, val_size: float, test_size: float, seed: int
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Whole-scenario split: each scenario value stays in one split."""
+    groups: Dict[object, List[int]] = {}
+    for i, value in enumerate(scenarios):
+        groups.setdefault(value, []).append(i)
+    if len(groups) < 3:
+        raise ValueError(
+            f"Scenario split needs at least 3 distinct scenarios, got {len(groups)}."
+        )
+    rng = np.random.Generator(np.random.PCG64(seed))
+    ordered = list(groups.items())
+    rng.shuffle(ordered)
+    total = y.shape[0]
+    idx_train, idx_val, idx_test = [], [], []
+    assigned = 0
+    for value, idxs in ordered:
+        if assigned < test_size * total:
+            idx_test.extend(idxs)
+        elif assigned < (1.0 - val_size) * total:
+            idx_train.extend(idxs)
+        else:
+            idx_val.extend(idxs)
+        assigned += len(idxs)
+    if not idx_train or not idx_val or not idx_test:
+        raise ValueError("Scenario split produced an empty split.")
+    return (
+        np.array(sorted(idx_train)),
+        np.array(sorted(idx_val)),
+        np.array(sorted(idx_test)),
+    )
 
 
 def load_csv_flows(
@@ -739,29 +1035,31 @@ def load_csv_flows(
     val_size: float = 0.15,
     test_size: float = 0.20,
     seed: int = 42,
+    label_map_name: Union[str, DatasetConfig] = "auto",
+    split_strategy: str = "random",
+    time_col: Optional[str] = None,
+    scenario_col: Optional[str] = None,
 ) -> FlowDatasetBundle:
-    """Load tabular network-flow CSV compatible with NSL-KDD and CIC-IDS formats.
+    """Load tabular network-flow CSV (NSL-KDD / CIC-IDS / custom).
 
-    Automatically:
-      - Strips whitespace from column headers (handling CIC-IDS2017 leading spaces).
-      - Detects label column (`label`, `Label`, `class`, `attack_cat`, etc.).
-      - Encodes categorical protocol/service/flag columns as discrete immutable features (M_j = 0).
-      - Sanitizes `Inf`, `-Inf`, and `NaN` values using training-split statistics only.
-      - Builds physical min/max bounds [x_min, x_max] and mutability mask M in {0, 1}^d.
+    Labels are mapped through an explicit per-dataset map (``label_map_name``
+    or auto-detection); unknown labels raise ValueError. Exact duplicate
+    (features, label) rows are removed before splitting. Splits may be
+    ``random`` (explicit only), ``time`` (contiguous, no future leakage),
+    ``day`` (whole calendar days), or ``scenario`` (whole scenarios).
+    Imputation medians and raw bounds are computed from the train split only.
+    Class names are derived from the dataset configuration.
     """
     path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"CSV dataset not found at: {path}")
+    if split_strategy not in {"random", "time", "day", "scenario"}:
+        raise ValueError(f"Unknown split_strategy={split_strategy!r}")
 
     df = pd.read_csv(path)
     df.columns = [str(c).strip() for c in df.columns]
 
-    # Drop non-predictive identifier columns if present in raw flow exports
-    drop_candidates = {"flow id", "src ip", "source ip", "dst ip", "destination ip", "timestamp", "difficulty"}
-    keep_cols = [c for c in df.columns if c.lower() not in drop_candidates]
-    df = df[keep_cols].copy()
-
-    # Locate label column
+    # Locate label column before dropping anything.
     if label_col is None:
         for candidate in ("label", "Label", "class", "Class", "attack_cat", "target"):
             if candidate in df.columns:
@@ -772,14 +1070,53 @@ def load_csv_flows(
     elif label_col not in df.columns:
         raise ValueError(f"Specified label_col='{label_col}' not found in columns: {list(df.columns)}")
 
-    y_all = np.array([_canonicalize_label(v) for v in df[label_col].to_numpy()], dtype=np.int64)
-    feat_df = df.drop(columns=[label_col]).copy()
+    if isinstance(label_map_name, DatasetConfig):
+        config = label_map_name
+    elif label_map_name == "auto":
+        config = detect_dataset_config(df[label_col].to_numpy())
+    elif label_map_name in DATASET_CONFIGS:
+        config = DATASET_CONFIGS[label_map_name]
+    else:
+        raise ValueError(
+            f"Unknown label_map_name={label_map_name!r}; expected 'auto' or "
+            f"one of {sorted(DATASET_CONFIGS)}."
+        )
+
+    y_all = np.array(
+        [canonicalize_label(v, config) for v in df[label_col].to_numpy()], dtype=np.int64
+    )
+
+    # Time/scenario columns are splitting keys, never features.
+    if split_strategy in {"time", "day"} and time_col is None:
+        for candidate in ("timestamp", "Timestamp", "starttime", "start_time", "ts"):
+            if candidate in df.columns:
+                time_col = candidate
+                break
+        if time_col is None:
+            raise ValueError(f"split_strategy={split_strategy!r} requires time_col.")
+    if split_strategy == "scenario" and scenario_col is None:
+        raise ValueError("split_strategy='scenario' requires scenario_col.")
+
+    split_keys: Dict[str, np.ndarray] = {}
+    if time_col is not None:
+        split_keys["times"] = pd.to_datetime(df[time_col]).to_numpy()
+    if scenario_col is not None:
+        split_keys["scenarios"] = df[scenario_col].to_numpy()
+
+    drop_candidates = {
+        "flow id", "src ip", "source ip", "dst ip", "destination ip", "difficulty",
+    }
+    keep_cols = [
+        c for c in df.columns
+        if c != label_col and c.lower() not in drop_candidates
+        and c not in split_keys and c != time_col and c != scenario_col
+    ]
+    feat_df = df[keep_cols].copy()
 
     explicit_immutable = {c.lower() for c in immutable_cols} if immutable_cols is not None else set()
     feature_names: List[str] = []
     mutability_list: List[float] = []
     encoded_cols: List[np.ndarray] = []
-
     for col in feat_df.columns:
         col_lower = col.lower()
         series = feat_df[col]
@@ -789,41 +1126,47 @@ def load_csv_flows(
             or (col_lower in explicit_immutable)
             or any(kw in col_lower for kw in _IMMUTABLE_KEYWORDS)
         )
-
         if is_cat:
             codes, uniques = pd.factorize(series.astype(str).str.strip().str.lower(), sort=True)
             denom = max(len(uniques) - 1, 1)
             arr = np.where(codes < 0, 0.0, codes / float(denom)).astype(np.float64)
         else:
             arr = pd.to_numeric(series, errors="coerce").to_numpy(dtype=np.float64)
-
         feature_names.append(col)
         mutability_list.append(0.0 if is_imm else 1.0)
         encoded_cols.append(arr)
 
+    if not encoded_cols:
+        raise ValueError("CSV contains no feature columns.")
     x_raw = np.column_stack(encoded_cols)
     mutability_mask = np.array(mutability_list, dtype=np.float32)
 
-    # Split before computing imputation medians or min/max bounds to avoid leakage
-    idx_all = np.arange(x_raw.shape[0])
-    unique_classes, class_counts = np.unique(y_all, return_counts=True)
-    stratify_y = y_all if (unique_classes.size > 1 and np.min(class_counts) >= 3) else None
+    # Deduplicate exact (features, label) rows before splitting so near
+    # identical flows cannot leak across splits. Keep first occurrence.
+    combined = np.column_stack([x_raw, y_all.astype(np.float64)])
+    _, unique_idx = np.unique(combined, axis=0, return_index=True)
+    keep_idx = np.sort(unique_idx)
+    dedup_removed = int(x_raw.shape[0] - keep_idx.size)
+    x_raw, y_all = x_raw[keep_idx], y_all[keep_idx]
+    for key in split_keys:
+        split_keys[key] = split_keys[key][keep_idx]
 
-    idx_trainval, idx_test = train_test_split(
-        idx_all, test_size=test_size, random_state=seed, stratify=stratify_y
-    )
-    stratify_tv = y_all[idx_trainval] if stratify_y is not None else None
-    relative_val = val_size / (1.0 - test_size)
-    idx_train, idx_val = train_test_split(
-        idx_trainval, test_size=relative_val, random_state=seed, stratify=stratify_tv
-    )
+    if split_strategy == "random":
+        idx_train, idx_val, idx_test = _random_split_indices(y_all, val_size, test_size, seed)
+    elif split_strategy == "time":
+        idx_train, idx_val, idx_test = _time_split_indices(split_keys["times"], y_all, val_size, test_size)
+    elif split_strategy == "day":
+        idx_train, idx_val, idx_test = _day_split_indices(split_keys["times"], y_all, val_size, test_size)
+    else:
+        idx_train, idx_val, idx_test = _scenario_split_indices(
+            split_keys["scenarios"], y_all, val_size, test_size, seed
+        )
 
-    # Sanitize +/-Inf and NaN using clean training split statistics
+    # Sanitize +/-Inf and NaN using clean training split statistics only.
     x_raw = np.where(np.isinf(x_raw), np.nan, x_raw)
     train_slice = x_raw[idx_train]
     col_medians = np.nanmedian(train_slice, axis=0)
     col_medians = np.where(np.isnan(col_medians), 0.0, col_medians)
-
     for j in range(x_raw.shape[1]):
         nan_mask = np.isnan(x_raw[:, j])
         if np.any(nan_mask):
@@ -832,19 +1175,15 @@ def load_csv_flows(
     train_clean = x_raw[idx_train]
     raw_min = np.min(train_clean, axis=0).astype(np.float32)
     raw_max = np.max(train_clean, axis=0).astype(np.float32)
-    # Guard degenerate constant columns
     degenerate = raw_max <= raw_min
     raw_max[degenerate] = raw_min[degenerate] + 1.0
 
-    # Apply log scaling on mutable positive features with wide dynamic range (>100x)
     log_mask = (mutability_mask == 1.0) & (raw_min >= 0.0) & ((raw_max - raw_min) > 100.0)
-
     scaler = DomainBoundedScaler(raw_min=raw_min, raw_max=raw_max, log_mask=log_mask)
     X_train = scaler.fit_transform(x_raw[idx_train])
     X_val = scaler.transform(x_raw[idx_val])
     X_test = scaler.transform(x_raw[idx_test])
 
-    present_classes = TRAFFIC_CLASSES
     schema = DomainFeatureSchema(
         feature_names=feature_names,
         mutability_mask=mutability_mask,
@@ -852,19 +1191,68 @@ def load_csv_flows(
         x_max=np.ones(len(feature_names), dtype=np.float32),
         raw_min=raw_min,
         raw_max=raw_max,
-        class_names=list(present_classes),
+        class_names=list(config.class_names),
+    )
+    split_info: Dict[str, object] = {
+        "strategy": split_strategy,
+        "dataset": config.name,
+        "class_names": list(config.class_names),
+        "missing_classes": {
+            "train": _missing_classes(y_all[idx_train], config.class_names),
+            "val": _missing_classes(y_all[idx_val], config.class_names),
+            "test": _missing_classes(y_all[idx_test], config.class_names),
+        },
+    }
+    return FlowDatasetBundle(
+        X_train=X_train, y_train=y_all[idx_train],
+        X_val=X_val, y_val=y_all[idx_val],
+        X_test=X_test, y_test=y_all[idx_test],
+        schema=schema, scaler=scaler, X_ood=None,
+        dedup_removed=dedup_removed, split_info=split_info,
     )
 
+
+def ablate_bundle(bundle: FlowDatasetBundle, drop_names: Sequence[str]) -> FlowDatasetBundle:
+    """Return a copy of ``bundle`` with named features removed everywhere.
+
+    Used for the with/without-port ablation: the schema, scaler, and all
+    splits are sliced consistently so the ablated model is trained and
+    evaluated on exactly the same rows.
+    """
+    drop = [bundle.schema.feature_names.index(name) for name in drop_names]
+    if not drop:
+        return bundle
+    keep = [i for i in range(bundle.schema.num_features) if i not in set(drop)]
+
+    def _slice(X: np.ndarray) -> np.ndarray:
+        return X[:, keep]
+
+    new_scaler = DomainBoundedScaler(
+        raw_min=bundle.scaler.raw_min[keep],
+        raw_max=bundle.scaler.raw_max[keep],
+        log_mask=bundle.scaler.log_mask[keep],
+    ).fit()
+    new_schema = DomainFeatureSchema(
+        feature_names=[bundle.schema.feature_names[i] for i in keep],
+        mutability_mask=bundle.schema.mutability_mask[keep],
+        x_min=bundle.schema.x_min[keep],
+        x_max=bundle.schema.x_max[keep],
+        raw_min=bundle.schema.raw_min[keep],
+        raw_max=bundle.schema.raw_max[keep],
+        class_names=list(bundle.schema.class_names),
+        descriptions=(
+            [bundle.schema.descriptions[i] for i in keep]
+            if bundle.schema.descriptions else None
+        ),
+    )
     return FlowDatasetBundle(
-        X_train=X_train,
-        y_train=y_all[idx_train],
-        X_val=X_val,
-        y_val=y_all[idx_val],
-        X_test=X_test,
-        y_test=y_all[idx_test],
-        schema=schema,
-        scaler=scaler,
-        X_ood=None,
+        X_train=_slice(bundle.X_train), y_train=bundle.y_train.copy(),
+        X_val=_slice(bundle.X_val), y_val=bundle.y_val.copy(),
+        X_test=_slice(bundle.X_test), y_test=bundle.y_test.copy(),
+        schema=new_schema, scaler=new_scaler,
+        X_ood=_slice(bundle.X_ood) if bundle.X_ood is not None else None,
+        dedup_removed=bundle.dedup_removed,
+        split_info=dict(bundle.split_info),
     )
 
 
