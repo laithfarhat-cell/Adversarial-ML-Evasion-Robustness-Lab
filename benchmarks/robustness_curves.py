@@ -106,6 +106,7 @@ class ConfigBenchmarkMetrics:
     ood_auroc: float
     rejection_rates_pgd: Optional[List[float]] = None
     selective_accuracies_pgd: Optional[List[float]] = None
+    defense_rates_pgd: Optional[List[float]] = None
 
 
 @dataclass
@@ -661,7 +662,7 @@ def run_full_benchmark(
     sq_pgd_acc, sq_fgsm_acc, sq_pgd_f1 = [], [], []
     at_pgd_acc, at_fgsm_acc, at_pgd_f1 = [], [], []
     full_pgd_acc, full_fgsm_acc, full_pgd_f1 = [], [], []
-    full_rej_rates, full_sel_accs = [], []
+    full_rej_rates, full_sel_accs, full_defense_rates = [], [], []
 
     global_valid = True
     global_max_imm = 0.0
@@ -750,10 +751,22 @@ def run_full_benchmark(
                 rej_pgd, (y_true + 1) % schema.num_classes, out4_pgd.raw_predictions
             )
             eff_f1 = float(f1_score(y_true, effective_preds, average="macro", zero_division=0))
+            full_defense_rates.append(
+                float(np.mean((out4_pgd.raw_predictions == y_true) | rej_pgd))
+            )
         else:
-            # Adversarial evaluation: evasion fails if flow is correctly classified OR quarantined
-            eff_pgd = float(np.mean((out4_pgd.raw_predictions == y_true) | rej_pgd))
-            eff_fgsm = float(np.mean((out4_fgsm.raw_predictions == y_true) | rej_fgsm))
+            # Headline accuracy = accuracy ON ACCEPTED samples only. Rejection
+            # is reported separately (rejection_rates_pgd, defense_rates_pgd)
+            # and is NEVER counted as a correct classification.
+            eff_pgd = sel_acc
+            eff_fgsm = (
+                float(accuracy_score(y_true[~rej_fgsm], out4_fgsm.raw_predictions[~rej_fgsm]))
+                if np.any(~rej_fgsm)
+                else 1.0
+            )
+            full_defense_rates.append(
+                float(np.mean((out4_pgd.raw_predictions == y_true) | rej_pgd))
+            )
             eff_f1 = (
                 float(f1_score(y_true[accepted_pgd], out4_pgd.raw_predictions[accepted_pgd], average="macro", zero_division=0))
                 if np.any(accepted_pgd)
@@ -870,6 +883,7 @@ def run_full_benchmark(
             ood_auroc=auroc_full,
             rejection_rates_pgd=full_rej_rates,
             selective_accuracies_pgd=full_sel_accs,
+            defense_rates_pgd=full_defense_rates,
         ),
     ]
 

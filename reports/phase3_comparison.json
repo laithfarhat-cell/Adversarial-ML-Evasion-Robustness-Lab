@@ -1,0 +1,276 @@
+{
+  "command": "/home/user/Adversarial-ML-Evasion-Robustness-Lab/.venv/bin/python -m experiments.compare_models --samples 6000 --epochs 25 --out reports/phase3_comparison.json",
+  "python": "3.11.2",
+  "dataset": "synthetic (educational only \u2014 not real traffic)",
+  "n_samples": 6000,
+  "seed": 42,
+  "elapsed_seconds": 7.2,
+  "best_by_macro_f1": "LightGBM",
+  "results": {
+    "RobustIDSNet": {
+      "accuracy": 0.9816666666666667,
+      "macro_f1": 0.9806170201125244,
+      "per_class": {
+        "Benign": {
+          "precision": 0.9942418426103646,
+          "recall": 0.9664179104477612,
+          "f1": 0.9801324503311258,
+          "support": 536,
+          "pr_auc": 0.9987300133655309
+        },
+        "DoS": {
+          "precision": 0.9925650557620818,
+          "recall": 1.0,
+          "f1": 0.996268656716418,
+          "support": 267,
+          "pr_auc": 0.999829457886271
+        },
+        "PortScan": {
+          "precision": 0.9952380952380953,
+          "recall": 1.0,
+          "f1": 0.9976133651551312,
+          "support": 209,
+          "pr_auc": 0.9999543225179085
+        },
+        "BruteForce": {
+          "precision": 0.92,
+          "recall": 0.9787234042553191,
+          "f1": 0.9484536082474226,
+          "support": 188,
+          "pr_auc": 0.9902428861555905
+        }
+      },
+      "confusion_matrix": [
+        [
+          518,
+          1,
+          1,
+          16
+        ],
+        [
+          0,
+          267,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          209,
+          0
+        ],
+        [
+          3,
+          1,
+          0,
+          184
+        ]
+      ],
+      "class_names": [
+        "Benign",
+        "DoS",
+        "PortScan",
+        "BruteForce"
+      ]
+    },
+    "RandomForest": {
+      "accuracy": 0.9833333333333333,
+      "macro_f1": 0.9819204870113644,
+      "per_class": {
+        "Benign": {
+          "precision": 0.9868421052631579,
+          "recall": 0.9794776119402985,
+          "f1": 0.9831460674157303,
+          "support": 536,
+          "pr_auc": 0.9976120363482549
+        },
+        "DoS": {
+          "precision": 0.9888888888888889,
+          "recall": 1.0,
+          "f1": 0.994413407821229,
+          "support": 267,
+          "pr_auc": 0.9990186456593995
+        },
+        "PortScan": {
+          "precision": 0.9952153110047847,
+          "recall": 0.9952153110047847,
+          "f1": 0.9952153110047847,
+          "support": 209,
+          "pr_auc": 0.9999546474976757
+        },
+        "BruteForce": {
+          "precision": 0.9523809523809523,
+          "recall": 0.9574468085106383,
+          "f1": 0.9549071618037135,
+          "support": 188,
+          "pr_auc": 0.9813803882317804
+        }
+      },
+      "confusion_matrix": [
+        [
+          525,
+          2,
+          1,
+          8
+        ],
+        [
+          0,
+          267,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          208,
+          1
+        ],
+        [
+          7,
+          1,
+          0,
+          180
+        ]
+      ],
+      "class_names": [
+        "Benign",
+        "DoS",
+        "PortScan",
+        "BruteForce"
+      ]
+    },
+    "LightGBM": {
+      "accuracy": 0.9866666666666667,
+      "macro_f1": 0.9855098114374206,
+      "per_class": {
+        "Benign": {
+          "precision": 0.9906015037593985,
+          "recall": 0.9832089552238806,
+          "f1": 0.9868913857677902,
+          "support": 536,
+          "pr_auc": 0.9982882765511059
+        },
+        "DoS": {
+          "precision": 0.9925373134328358,
+          "recall": 0.9962546816479401,
+          "f1": 0.994392523364486,
+          "support": 267,
+          "pr_auc": 0.9993478813892183
+        },
+        "PortScan": {
+          "precision": 0.990521327014218,
+          "recall": 1.0,
+          "f1": 0.9952380952380953,
+          "support": 209,
+          "pr_auc": 0.9999546474976757
+        },
+        "BruteForce": {
+          "precision": 0.9629629629629629,
+          "recall": 0.9680851063829787,
+          "f1": 0.9655172413793104,
+          "support": 188,
+          "pr_auc": 0.9878733145782548
+        }
+      },
+      "confusion_matrix": [
+        [
+          527,
+          1,
+          1,
+          7
+        ],
+        [
+          1,
+          266,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          209,
+          0
+        ],
+        [
+          4,
+          1,
+          1,
+          182
+        ]
+      ],
+      "class_names": [
+        "Benign",
+        "DoS",
+        "PortScan",
+        "BruteForce"
+      ]
+    },
+    "RandomForest_without_dst_port_tier": {
+      "accuracy": 0.9825,
+      "macro_f1": 0.9811049805466319,
+      "per_class": {
+        "Benign": {
+          "precision": 0.9886578449905482,
+          "recall": 0.9757462686567164,
+          "f1": 0.9821596244131455,
+          "support": 536,
+          "pr_auc": 0.9973016059189163
+        },
+        "DoS": {
+          "precision": 0.9888888888888889,
+          "recall": 1.0,
+          "f1": 0.994413407821229,
+          "support": 267,
+          "pr_auc": 0.9990504757250038
+        },
+        "PortScan": {
+          "precision": 0.9952153110047847,
+          "recall": 0.9952153110047847,
+          "f1": 0.9952153110047847,
+          "support": 209,
+          "pr_auc": 0.9999543225179086
+        },
+        "BruteForce": {
+          "precision": 0.9427083333333334,
+          "recall": 0.9627659574468085,
+          "f1": 0.9526315789473684,
+          "support": 188,
+          "pr_auc": 0.9813973897777635
+        }
+      },
+      "confusion_matrix": [
+        [
+          523,
+          2,
+          1,
+          10
+        ],
+        [
+          0,
+          267,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          208,
+          1
+        ],
+        [
+          6,
+          1,
+          0,
+          181
+        ]
+      ],
+      "class_names": [
+        "Benign",
+        "DoS",
+        "PortScan",
+        "BruteForce"
+      ]
+    },
+    "port_ablation_delta_macro_f1": -0.0008155064647324961
+  }
+}
