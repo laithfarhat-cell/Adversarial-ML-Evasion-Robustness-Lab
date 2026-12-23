@@ -1,0 +1,61 @@
+# IDS deployment (monitor/alert only).
+# Sensor: passive capture, minimum privilege, host networking for capture.
+# Dashboard: localhost only, behind SSH tunnel / VPN.
+# Suricata: optional reference (profile), never blocks traffic here.
+# Usage: cp .env.example .env && docker compose up -d --build
+# Silent mode first: IDS_DRY_RUN=true (default) until thresholds are tuned.
+
+services:
+  ids:
+    build: .
+    command: ["python", "-m", "serving.sensor"]
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: ["ALL"]
+    cap_add: ["NET_RAW", "NET_ADMIN"]
+    user: "10001:10001"
+    mem_limit: 512m
+    cpus: 1.0
+    env_file: [.env]
+    volumes:
+      - ./bundles:/app/bundles:ro
+      - ids-data:/app/data
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  dashboard:
+    build: .
+    command: ["python", "-m", "serving.dashboard"]
+    restart: unless-stopped
+    cap_drop: ["ALL"]
+    mem_limit: 256m
+    cpus: 0.5
+    env_file: [.env]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ids-data:/app/data:ro
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  suricata:
+    # Reference-only rule engine. Verify the image tag before first use;
+    # this profile is off by default: docker compose --profile suricata up
+    image: oisf/suricata:7.0.8
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: ["ALL"]
+    cap_add: ["NET_RAW", "NET_ADMIN"]
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - suricata-logs:/var/log/suricata
+    profiles: ["suricata"]
+
+volumes:
+  ids-data:
+  suricata-logs:
