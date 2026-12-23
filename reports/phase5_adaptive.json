@@ -1,0 +1,51 @@
+{
+  "command": "/home/user/Adversarial-ML-Evasion-Robustness-Lab/.venv/bin/python -m experiments.evaluate_adaptive --samples 3000 --epochs 10 --out reports/phase5_adaptive.json",
+  "python": "3.11.2",
+  "dataset": "synthetic (educational only)",
+  "eps": 0.1,
+  "pgd_steps": 10,
+  "restarts": 3,
+  "elapsed_seconds": 3.9,
+  "results": {
+    "clean_baseline": {
+      "accuracy": 0.985,
+      "macro_f1": 0.9838782744050726
+    },
+    "non_adaptive_pgd_on_baseline": {
+      "accuracy": 0.31
+    },
+    "non_adaptive_pgd_on_pgdat_then_stack": {
+      "pgdat_only_accuracy": 0.5833333333333334,
+      "stack": {
+        "accuracy_on_accepted": 0.6175213675213675,
+        "rejection_rate": 0.22,
+        "false_alarm_rate": 0.6113207547169811,
+        "missed_attack_rate": 0.2208955223880597,
+        "defense_rate": 0.7791044776119403,
+        "num_accepted": 468,
+        "num_rejected": 132,
+        "num_total": 600
+      }
+    },
+    "bpda_through_squeezer_stack": {
+      "accuracy_on_accepted": 0.5940803382663847,
+      "rejection_rate": 0.21166666666666667,
+      "false_alarm_rate": 0.6377358490566037,
+      "missed_attack_rate": 0.2507462686567164,
+      "defense_rate": 0.7492537313432835,
+      "num_accepted": 473,
+      "num_rejected": 127,
+      "num_total": 600
+    },
+    "detector_aware_stack": {
+      "accuracy_on_accepted": 0.7306397306397306,
+      "rejection_rate": 0.01,
+      "false_alarm_rate": 0.3849056603773585,
+      "missed_attack_rate": 0.18208955223880596,
+      "defense_rate": 0.817910447761194,
+      "num_accepted": 594,
+      "num_rejected": 6,
+      "num_total": 600
+    }
+  }
+}
