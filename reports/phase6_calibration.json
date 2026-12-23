@@ -1,0 +1,59 @@
+{
+  "command": "/home/user/Adversarial-ML-Evasion-Robustness-Lab/.venv/bin/python -m experiments.calibrate_threshold --samples 4000 --epochs 10 --benign-flows-per-day 20000 --out reports/phase6_calibration.json",
+  "python": "3.11.2",
+  "dataset": "synthetic (demonstration only; NOT server traffic)",
+  "fitted_threshold_target_fpr": 1.7515100240707397,
+  "benign_flows_per_day_assumed": 20000.0,
+  "elapsed_seconds": 1.7,
+  "sweep": [
+    {
+      "benign_score_quantile": 0.9,
+      "threshold": 1.1836880445480347,
+      "false_alarm_rate_on_benign": 0.10140845070422536,
+      "estimated_false_alarms_per_day": 2028.1690140845071,
+      "missed_attack_rate": 0.0044943820224719105,
+      "rejection_rate_overall": 0.07875
+    },
+    {
+      "benign_score_quantile": 0.95,
+      "threshold": 1.6066651344299316,
+      "false_alarm_rate_on_benign": 0.05070422535211268,
+      "estimated_false_alarms_per_day": 1014.0845070422536,
+      "missed_attack_rate": 0.008988764044943821,
+      "rejection_rate_overall": 0.03875
+    },
+    {
+      "benign_score_quantile": 0.98,
+      "threshold": 2.1707828044891357,
+      "false_alarm_rate_on_benign": 0.022535211267605635,
+      "estimated_false_alarms_per_day": 450.7042253521127,
+      "missed_attack_rate": 0.011235955056179775,
+      "rejection_rate_overall": 0.015
+    },
+    {
+      "benign_score_quantile": 0.99,
+      "threshold": 2.444939374923706,
+      "false_alarm_rate_on_benign": 0.011267605633802818,
+      "estimated_false_alarms_per_day": 225.35211267605635,
+      "missed_attack_rate": 0.011235955056179775,
+      "rejection_rate_overall": 0.00625
+    },
+    {
+      "benign_score_quantile": 0.995,
+      "threshold": 2.595456600189209,
+      "false_alarm_rate_on_benign": 0.005633802816901409,
+      "estimated_false_alarms_per_day": 112.67605633802818,
+      "missed_attack_rate": 0.011235955056179775,
+      "rejection_rate_overall": 0.0025
+    },
+    {
+      "benign_score_quantile": 0.999,
+      "threshold": 3.257503032684326,
+      "false_alarm_rate_on_benign": 0.0028169014084507044,
+      "estimated_false_alarms_per_day": 56.33802816901409,
+      "missed_attack_rate": 0.011235955056179775,
+      "rejection_rate_overall": 0.00125
+    }
+  ],
+  "note": "Estimated false alarms/day assume the benign score distribution matches the test split. Real values require the 2-week silent run."
+}
