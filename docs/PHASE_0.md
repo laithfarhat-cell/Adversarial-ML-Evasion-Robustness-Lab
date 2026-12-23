@@ -16,11 +16,17 @@ Repository base: commit `7baa64f70d9cea3e3ba964c5b709040fbab63e0f` of `main`
 | CPU / memory / disk | 2 vCPU, 3.8 GiB RAM, 21 GiB disk (20 GiB free) |
 | Python | 3.11.2 (system), isolated `.venv` created for this run only |
 | Docker | Not available (`docker: command not found`) |
-| PyTorch | **Not installed** — see §3 |
+| PyTorch | 2.5.1+cu124 (CPU-only use; `cuda_available=False`), installed from
+  PyPI into the sandbox `.venv` only after owner approval. Supporting
+  versions in the run: numpy 2.4.6, pandas 3.1.2, scikit-learn 1.9.1,
+  pytest 9.2.0. |
 
-The monitored-server facts in the task (CPU/RAM/disk, interface, services,
-traffic volume, alert channel, permission) were left blank in the task. They
-were **not** assumed. See §7 for the decisions requested before design-freeze.
+Owner decisions recorded (see §8): written permission to monitor: **yes**;
+alert channel: **Telegram**; server profile: **small** (1–2 vCPU, 2–4 GiB,
+<100 Mbps); retention: **7 days** (not the 30-day placeholder); licence:
+**MIT** confirmed. Still unconfirmed: the exact interface name and the exact
+service list. The small profile and 7-day retention make SQLite the default
+storage choice (see §7).
 
 ## 2. Commands run and what they showed
 
@@ -32,27 +38,37 @@ git status --short --branch; git log --oneline -5; git ls-files
     defenses/hardening.py robustness/gradient_eval.py \
     benchmarks/robustness_curves.py train_baseline.py main.py tests/test_robustness.py
 .venv/bin/python -m pytest --collect-only -q
+# After owner approval of the PyPI download (see §8):
+.venv/bin/pip install "torch==2.5.1"  # + pinned nvidia-* / triton dependencies
+.venv/bin/python -m pytest -v
+.venv/bin/python main.py benchmark --quick --output-dir /tmp/phase0_quick_out --seed 42
+.venv/bin/python main.py benchmark --output-dir /tmp/phase0_full_out --seed 42
 ```
 
 Results:
 
-- `py_compile`: **OK** for all 8 Python files (syntax only; imports not executed).
-- `pytest --collect-only`: **fails at import** —
-  `ModuleNotFoundError: No module named 'torch'` in `tests/test_robustness.py:24`.
-  Therefore **no test passed or failed in this environment**. The README badge
-  claiming "22 passed" could not be reproduced here. The count is arithmetically
-  plausible: 9 test functions, of which one is parametrised 2×6=12 and one 3×1,
-  giving 22 cases — but plausibility is not a run.
-- The full benchmark (`python main.py benchmark`) was **not** run: it requires
-  PyTorch, and the committed `results/benchmark_metrics.json` was checked only
-  for internal consistency (see §4, finding A1).
-- Non-torch packages were installed from **PyPI** into the sandbox `.venv` only
-  (about 150 MB total; `.venv` is excluded from snapshots). No other download
-  was made. The CPU PyTorch index was probed and is **unreachable** from this
-  sandbox (TLS reset to `download.pytorch.org`); the PyPI `torch` wheel is
-  906.5 MB for version 2.5.1 plus several GB of `nvidia-*` CUDA dependencies.
-  Installing that without approval would violate the "ask before any large
-  download" rule, so it was not done. See §7, decision D1.
+- `py_compile`: **OK** for all 8 Python files.
+- Initial `pytest --collect-only` failed at import
+  (`ModuleNotFoundError: No module named 'torch'`); after the approved
+  PyTorch install, collection found **22 items** (9 test functions; one
+  parametrised 2×6=12, one 3×1) and the full suite ran: **22 passed in
+  13.53 s** (exit 0). The suite passes on the current code — it simply does
+  not test any of the ten problems in §4.
+- `--quick` benchmark: exit 0 in **11 s** (3000 samples, 15 epochs).
+- Full benchmark rerun: exit 0 in **53 s** with the same `config` block as
+  the committed JSON. **It is not bit-for-bit reproducible:** clean accuracy
+  differs by at most 0.58 pp, but adversarial numbers differ by up to
+  **2.0 pp** (Full Stack PGD @0.10: committed 0.7650, rerun 0.7450; baseline
+  robust macro F1 @0.10: 0.2811 vs 0.2594). The committed results are
+  plausible but were produced in an unrecorded environment (no commit,
+  Python/PyTorch versions, or command in the JSON — finding A1), so the
+  exact original run cannot be replayed. All Phase 1+ reports must record
+  the environment and command alongside every number.
+- All downloads were **PyPI into the sandbox `.venv` only**. The CPU PyTorch
+  index was probed and is **unreachable** from this sandbox (TLS reset to
+  `download.pytorch.org`); the PyPI `torch` wheel (906.5 MB, 2.5.1) plus
+  pinned `nvidia-*`/`triton` dependencies were installed only after the
+  owner approved that download. The production server was not touched.
 
 ## 3. Verification method for the ten reported problems
 
@@ -175,12 +191,15 @@ also no `docker-compose.yml` or `.env.example` yet — expected at this stage.)
 
 ## 5. Additional findings (not in the original list)
 
-- **A1. Committed results are internally consistent but not reproducible here.**
-  Every number in the README summary tables matches
+- **A1. Committed results are internally consistent but not bit-for-bit
+  reproducible.** Every number in the README summary tables matches
   `results/benchmark_metrics.json` (e.g. baseline 0.9804 clean / 0.2254 PGD
-  @0.10; Full Stack 0.9125 / 0.7650; OOD AUROC 0.8785). The JSON records
-  hyperparameters and seed but **no git commit, Python/PyTorch versions, or
-  command line**, so the run cannot be replayed or audited as committed.
+  @0.10; Full Stack 0.9125 / 0.7650; OOD AUROC 0.8785), and a full rerun with
+  the same `config` and seed reproduces the same qualitative ordering in
+  53 s — but adversarial metrics differ by up to 2.0 pp (§2). The JSON
+  records hyperparameters and seed but **no git commit, Python/PyTorch
+  versions, or command line**, so the exact original run cannot be replayed
+  or audited as committed.
 - **A2. Evaluation is thin.** `evaluate_classifier` reports only accuracy and
   macro F1. There is no per-class precision/recall/F1, PR-AUC, or confusion
   matrix anywhere — all required by the acceptance criteria.
@@ -254,10 +273,11 @@ Retraining is manual and owner-approved, with rollback to the previous bundle.
   and must download nothing before approval (published mirror sizes differ
   widely — about 8 GB in one lab guide vs. 53 GB in a Hugging Face mirror —
   so no size is asserted here).
-- **Storage.** Default to **SQLite** while volume is low (single server,
-  flow statistics only), with a PostgreSQL migration path if measured
-  volume or query load requires it. Retention is enforced by automatic
-  deletion (target 30 days, to be confirmed).
+- **Storage.** Default to **SQLite** (small server, flow statistics only),
+  with a PostgreSQL migration path if measured volume or query load
+  requires it. Retention is enforced by automatic deletion after
+  **7 days** (owner-confirmed). Alerts go to **Telegram** only, with
+  minimum detail.
 - **Safety defaults.** Monitor/alert only — no blocking, no firewall changes.
   Sensor runs with the minimum privilege needed for passive capture
   (e.g. `CAP_NET_RAW`/`CAP_NET_ADMIN` only if capture requires it, via a
